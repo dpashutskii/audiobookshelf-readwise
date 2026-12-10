@@ -2,7 +2,7 @@
 FROM python:3.15-slim
 
 ARG BASE_DIGEST=unknown
-LABEL org.opencontainers.image.source=https://github.com/shi-boba/audiobookshelf-readwise \
+LABEL org.opencontainers.image.source=https://github.com/dpashutskii/audiobookshelf-readwise \
       org.opencontainers.image.description="Send your Audiobookshelf listening to Readwise Books" \
       org.opencontainers.image.licenses=MIT \
       org.opencontainers.image.base.digest=$BASE_DIGEST

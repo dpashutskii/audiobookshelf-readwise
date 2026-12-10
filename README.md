@@ -34,7 +34,7 @@ One Readwise session is one sitting: from when you pressed play until you stoppe
 ```yaml
 services:
   audiobookshelf-readwise:
-    image: ghcr.io/shi-boba/audiobookshelf-readwise:0.1.0
+    image: ghcr.io/dpashutskii/audiobookshelf-readwise:0.1.0
     restart: unless-stopped
     environment:
       ABS_URL: http://audiobookshelf:80

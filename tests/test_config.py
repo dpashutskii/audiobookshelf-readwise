@@ -95,3 +95,12 @@ def test_abs_url_needs_http_or_https():
     with pytest.raises(ConfigError) as caught:
         Config.from_env({**REQUIRED, "ABS_URL": "abs.example.com"})
     assert "ABS_URL" in str(caught.value) and "http" in str(caught.value)
+
+
+def test_post_to_feed_is_off_unless_turned_on():
+    assert Config.from_env(REQUIRED).post_to_feed is False
+    assert Config.from_env({**REQUIRED, "POST_TO_FEED": "true"}).post_to_feed is True
+    assert Config.from_env({**REQUIRED, "POST_TO_FEED": "False"}).post_to_feed is False
+    with pytest.raises(ConfigError) as err:
+        Config.from_env({**REQUIRED, "POST_TO_FEED": "maybe"})
+    assert "POST_TO_FEED" in str(err.value)

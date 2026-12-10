@@ -20,6 +20,7 @@ class Config:
     quiet: timedelta
     since: datetime | None
     data_dir: Path
+    post_to_feed: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str], *, keys_required: bool = True) -> "Config":
@@ -70,6 +71,11 @@ class Config:
             else:
                 since = since.replace(tzinfo=UTC) if since.tzinfo is None else since.astimezone(UTC)
 
+        raw_post = env.get("POST_TO_FEED", "").strip().lower()
+        if raw_post not in ("", "true", "false", "1", "0", "yes", "no"):
+            problems.append(f"POST_TO_FEED must be true or false (got {raw_post!r})")
+        post_to_feed = raw_post in ("true", "1", "yes")
+
         if problems:
             raise ConfigError("\n".join(problems))
         return cls(
@@ -80,6 +86,7 @@ class Config:
             quiet=quiet,
             since=since,
             data_dir=Path(env.get("DATA_DIR", "").strip() or "/data"),
+            post_to_feed=post_to_feed,
         )
 
 

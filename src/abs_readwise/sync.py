@@ -13,12 +13,15 @@ from .http import AuthError, HttpError
 from .matching import find_book
 from .models import AbsSession, ItemState, Mark, ReadwiseBook, Sitting
 from .readwise import MAX_BATCH, iso
-from .sittings import build_sittings, pieces
+from .sittings import MIN_LISTEN, build_sittings, pieces
 from .state import State
 
 START_FROM = {"unsorted", "interested", "want_to_read"}
 FINISH_FROM = {"unsorted", "interested", "want_to_read", "currently_reading"}
 OVERLAP_WINDOW = timedelta(days=1)
+# With POST_TO_FEED on, only sittings that ended this recently are posted, so a first run or a
+# catch-up after downtime doesn't flood the feed
+POST_WINDOW = timedelta(hours=24)
 
 
 @dataclass
@@ -34,7 +37,7 @@ def marks_for(sitting: Sitting) -> list[Mark]:
             for p in sitting.pieces]
 
 
-def payload(book_id: int, sitting: Sitting) -> dict:
+def payload(book_id: int, sitting: Sitting, post: bool = False) -> dict:
     return {
         "book_id": book_id,
         "started_at": iso(sitting.started_at),
@@ -43,7 +46,7 @@ def payload(book_id: int, sitting: Sitting) -> dict:
         "seconds_at_start": sitting.seconds_at_start,
         "seconds_at_end": sitting.seconds_at_end,
         "paused_seconds": sitting.paused_seconds,
-        "publish_to_feed": False,
+        "publish_to_feed": post,
     }
 
 
@@ -54,12 +57,12 @@ def describe(sitting: Sitting) -> str:
 
 def run_check(abs_client, readwise, state: State, links: dict[str, int], *, now: datetime,
               quiet: timedelta, since: datetime | None, dry_run: bool,
-              log: Callable[[str], None]) -> Summary:
-    return _Check(abs_client, readwise, state, links, now, dry_run, log).run(quiet, since)
+              log: Callable[[str], None], post_to_feed: bool = False) -> Summary:
+    return _Check(abs_client, readwise, state, links, now, dry_run, log, post_to_feed).run(quiet, since)
 
 
 class _Check:
-    def __init__(self, abs_client, readwise, state, links, now, dry_run, log):
+    def __init__(self, abs_client, readwise, state, links, now, dry_run, log, post_to_feed=False):
         self.abs = abs_client
         self.rw = readwise
         self.state = state
@@ -71,6 +74,14 @@ class _Check:
         self._library: dict[int, ReadwiseBook] | None = None
         self.status_now: dict[int, str] = {}
         self.dry_sent: dict[str, tuple[int | None, str]] = {}  # dry run: item -> (book id, title)
+        self.post_to_feed = post_to_feed
+
+    def posts(self, sitting: Sitting) -> bool:
+        return self.post_to_feed and self.now - sitting.ended_at <= POST_WINDOW
+
+    def would_send(self, title: str, sitting: Sitting) -> None:
+        post = ", and post it" if self.posts(sitting) else ""
+        self.log(f'would send "{title}" {describe(sitting)}{post}')
 
     def library(self) -> dict[int, ReadwiseBook]:
         if self._library is None:
@@ -125,7 +136,7 @@ class _Check:
         book, item = found
         if book is None:  # dry run, book would be added
             for sitting in sittings:
-                self.log(f'would send "{meta.title}" {describe(sitting)}')
+                self.would_send(meta.title, sitting)
             self.summary.sent += len(sittings)
             self.dry_sent[item_id] = (None, meta.title)
             return
@@ -162,11 +173,11 @@ class _Check:
             batch = to_send[start:start + MAX_BATCH]
             if self.dry_run:
                 for sitting in batch:
-                    self.log(f'would send "{meta.title}" {describe(sitting)}')
+                    self.would_send(meta.title, sitting)
                 self.summary.sent += len(batch)
                 self.dry_sent[item_id] = (book.id, meta.title)
                 continue
-            results = self.rw.add_sessions([payload(book.id, s) for s in batch])
+            results = self.rw.add_sessions([payload(book.id, s, self.posts(s)) for s in batch])
             accepted = []
             for sitting, (session_id, code) in zip(batch, results):
                 if session_id:
@@ -249,8 +260,11 @@ class _Check:
         existing = [
             e for e in self.rw.sessions(book.id, min(s.started_at for s in sittings) - OVERLAP_WINDOW,
                                         max(s.ended_at for s in sittings) + OVERLAP_WINDOW)
-            # No format: a Readwise app timer or Kindle session, which may be this same listening
+            # No format: a Readwise app timer or Kindle session, which may be this same listening.
+            # Under a minute (an accidental tap on the app's timer) can't be a copy: we never send
+            # a sitting with less than MIN_LISTEN seconds of listening
             if e.format in ("audiobook", "") and not e.is_deleted
+            and (e.ended_at - e.started_at).total_seconds() >= MIN_LISTEN
         ]
         keep, overlaps = [], []
         for sitting in sittings:

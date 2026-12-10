@@ -144,7 +144,8 @@ class _Runner:
             return False
         try:
             summary = run_check(abs_client, readwise, state, links, now=self.now(), quiet=self.config.quiet,
-                                since=self.config.since, dry_run=self.dry_run, log=self.log)
+                                since=self.config.since, dry_run=self.dry_run, log=self.log,
+                                post_to_feed=self.config.post_to_feed)
         except AuthError as err:
             self.log(_auth_message(err))
             raise _Stop(2) from None

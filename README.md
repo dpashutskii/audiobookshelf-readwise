@@ -20,8 +20,9 @@ One Readwise session is one sitting: from when you pressed play until you stoppe
 - Time spent paused in the middle is sent as paused time.
 - After a jump or a rewind, the session covers the time you actually listened, ending where you
   stopped.
-- A listen that overlaps an audiobook session already in Readwise is skipped, so nothing is sent
-  twice.
+- A listen that overlaps a session already in Readwise (an audiobook session, or one from the
+  Readwise app's timer or Kindle) is skipped, so nothing is counted twice. A session under a
+  minute, like an accidental tap on the app's timer, doesn't count.
 
 ## What you need
 
@@ -34,7 +35,7 @@ One Readwise session is one sitting: from when you pressed play until you stoppe
 ```yaml
 services:
   audiobookshelf-readwise:
-    image: ghcr.io/dpashutskii/audiobookshelf-readwise:0.1.0
+    image: ghcr.io/dpashutskii/audiobookshelf-readwise:0.1.1
     restart: unless-stopped
     environment:
       ABS_URL: http://audiobookshelf:80
@@ -80,6 +81,7 @@ the first time it appears.
 | `POLL_MINUTES` | `15` | How often to check |
 | `QUIET_MINUTES` | `30` | How long a sitting must be quiet before it's sent |
 | `IMPORT_SINCE` | (none) | Only send listening from this date on, like `2026-10-01`. Empty sends your whole history |
+| `POST_TO_FEED` | `false` | `true` posts each new session to your Readwise feed, like the app's timer does. Only sessions that ended in the last 24 hours are posted, so your history and catch-ups go in without posts |
 
 ## When a book isn't matched
 
@@ -106,14 +108,15 @@ The file is read on every check, so no restart is needed.
   second copy with their own key, token and data folder.
 - **Podcasts are skipped.** Only books are sent.
 - **It only reads Audiobookshelf.** It never changes anything there.
-- **It never posts to your Readwise feed.**
+- **Posts only with `POST_TO_FEED=true`, and only new sessions.** Readwise posts a session only
+  when it's created, so sessions sent earlier can't be posted later.
 - **Sent sessions can't be edited through the API.** If one is wrong, delete it in the Readwise
   app; it won't be sent again.
 
 ## Updating
 
 The image is rebuilt every week when its Python base image gets security fixes, under the same
-version tags. `0.1.0` is one release; `0.1` follows patch releases; `latest` follows everything.
+version tags. `0.1.1` is one release; `0.1` follows patch releases; `latest` follows everything.
 Pull and restart to update:
 
 ```bash

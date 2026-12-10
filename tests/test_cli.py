@@ -1,6 +1,7 @@
 import os
 from datetime import UTC, datetime, timedelta
 
+from abs_readwise import __version__
 from abs_readwise.cli import main
 from abs_readwise.http import AuthError, HttpError
 from abs_readwise.models import AbsSession, ReadwiseBook
@@ -46,7 +47,7 @@ def test_once_runs_one_check_and_touches_last_ok(tmp_path, capsys):
     assert code == 0
     assert (tmp_path / "last_ok").exists()
     assert len(rw.recorded) == 1
-    assert "audiobookshelf-readwise 0.1.0" in out
+    assert f"audiobookshelf-readwise {__version__}" in out
     assert "Audiobookshelf: signed in as reader" in out
     assert "sent 1, waiting 0, skipped 0, issues 0" in out
     assert out.splitlines()[0].startswith("2026-12-01 12:00:00 ")
@@ -194,3 +195,10 @@ def test_tokens_never_reach_the_output_or_state(tmp_path, capsys):
     for path in tmp_path.rglob("*"):
         if path.is_file():
             assert b"SENTINEL" not in path.read_bytes()
+
+
+def test_post_to_feed_setting_reaches_the_sessions(tmp_path):
+    rw = FakeReadwise([book()])
+    main(["once"], env(tmp_path, POST_TO_FEED="true"), now=lambda: NOW,
+         make_clients=clients(FakeAbs([session()]), rw))
+    assert rw.items_sent[0]["publish_to_feed"] is True

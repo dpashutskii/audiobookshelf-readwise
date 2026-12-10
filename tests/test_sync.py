@@ -38,10 +38,10 @@ class Run:
         self.links = {}
         self.lines = []
 
-    def check(self, now=None, dry_run=False):
+    def check(self, now=None, dry_run=False, post=False):
         latest = max(s.updated_at for s in self.abs.sessions)
         return run_check(self.abs, self.rw, self.state, self.links, now=now or latest + timedelta(hours=1),
-                         quiet=QUIET, since=None, dry_run=dry_run, log=self.lines.append)
+                         quiet=QUIET, since=None, dry_run=dry_run, log=self.lines.append, post_to_feed=post)
 
 
 def test_first_run_sends_history_and_sets_length(tmp_path):
@@ -303,3 +303,28 @@ def test_waiting_counted(tmp_path):
     summary = run.check(now=T + timedelta(minutes=40))
     assert (summary.sent, summary.waiting) == (0, 1)
     assert run.rw.writes == []
+
+
+def test_empty_or_under_a_minute_app_session_does_not_block(tmp_path):
+    # An accidental tap on the Readwise app's timer leaves a 0-second session. We never send a
+    # sitting under a minute, so a session that short can't be a copy of one.
+    run = Run(tmp_path, [listen(1)], [book(length=36000)])
+    run.rw.recorded.append(ReadwiseSession(77, 1, T + timedelta(minutes=10), T + timedelta(minutes=10), "", False))
+    run.rw.recorded.append(ReadwiseSession(78, 1, T + timedelta(minutes=20), T + timedelta(minutes=20, seconds=45),
+                                           "", False))
+    summary = run.check()
+    assert (summary.sent, summary.skipped) == (1, 0)
+
+
+def test_post_to_feed_posts_only_sittings_from_the_last_day(tmp_path):
+    # Older sittings (a first run's history, a catch-up after downtime) go in without a post
+    run = Run(tmp_path, [listen(1, day=0), listen(2, day=3)], [book(length=36000)])
+    run.check(post=True)
+    assert [i["publish_to_feed"] for i in run.rw.items_sent] == [False, True]
+
+
+def test_dry_run_says_which_sittings_would_be_posted(tmp_path):
+    run = Run(tmp_path, [listen(1, day=0), listen(2, day=3)], [book(length=36000)])
+    run.check(post=True, dry_run=True)
+    sends = [line for line in run.lines if line.startswith("would send")]
+    assert [line.endswith(", and post it") for line in sends] == [False, True]

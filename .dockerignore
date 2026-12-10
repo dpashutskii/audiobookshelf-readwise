@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.pytest_cache
+.superpowers
+**/__pycache__
+*.egg-info
+build
+dist
+data
+tests

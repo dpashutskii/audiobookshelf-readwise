@@ -1,0 +1,52 @@
+name: Weekly base-image rebuild
+
+# Rebuilds the latest release when its base image (the Dockerfile's FROM) has changed, such as for
+# security patches, so the published image doesn't go stale between releases.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.compare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare base image digests
+        id: compare
+        run: |
+          tag=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          if [ -z "$tag" ]; then
+            echo "no release yet"
+            exit 0
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+          built=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' \
+            | jq -r '(if has("config") then . else .["linux/amd64"] end).config.Labels["org.opencontainers.image.base.digest"] // ""')
+          # The base image the release's own Dockerfile names
+          base_image=$(git show "$tag:Dockerfile" | awk 'toupper($1) == "FROM" { print $2; exit }')
+          current=$(docker buildx imagetools inspect "$base_image" --format '{{.Manifest.Digest}}')
+          if [ "$built" = "$current" ]; then
+            echo "base unchanged ($current)"
+            exit 0
+          fi
+          echo "base changed: ${built:-none} -> $current; rebuilding $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  rebuild:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.check.outputs.tag }}
